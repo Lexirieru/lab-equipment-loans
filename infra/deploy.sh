@@ -158,8 +158,10 @@ fi
 if [ -n "$DB_ID_USE" ] && [ "$DB_ID_USE" != "$DB_ID" ]; then
   log "RDS MySQL: reusing existing instance $DB_ID_USE"
   DB_USER="${APP_DB_USER:-admin}"
-  DB_PASSWORD="${APP_DB_PASSWORD:-$(state_get DB_PASSWORD)}"
-  [ -n "$DB_PASSWORD" ] || die "Set APP_DB_PASSWORD to the password of $DB_ID_USE (it is never written to the repo)."
+  DB_PASSWORD="${APP_DB_PASSWORD:-}"
+  if [ -z "$DB_PASSWORD" ] && [ -z "$(state_get ADMIN_APP_PASSWORD)" ]; then
+    die "Set APP_DB_PASSWORD to the master password of $DB_ID_USE (used once to create app users; never stored)."
+  fi
   # Reuse its own security group, and let only the ECS tasks in on 3306.
   DB_SG=$(aws rds describe-db-instances --db-instance-identifier "$DB_ID_USE" --query 'DBInstances[0].VpcSecurityGroups[0].VpcSecurityGroupId' --output text)
   allow "$DB_SG" 3306 "$ECS_SG"
@@ -173,12 +175,42 @@ else
   info "$SG_DB $DB_SG : 3306 from $SG_ECS only"
   state_set DB_SHARED 0
 fi
-state_set DB_PASSWORD "$DB_PASSWORD"
+[ "$(state_get DB_SHARED)" = 1 ] || state_set DB_PASSWORD "$DB_PASSWORD"
 state_set DB_INSTANCE "$DB_ID_USE"
 state_set DB_SG "$DB_SG"
 aws rds wait db-instance-available --db-instance-identifier "$DB_ID_USE"
 DB_HOST=$(aws rds describe-db-instances --db-instance-identifier "$DB_ID_USE" --query 'DBInstances[0].Endpoint.Address' --output text)
-info "Endpoint $DB_HOST, database $DB_NAME, user $DB_USER"
+info "Endpoint $DB_HOST, database $DB_NAME"
+
+# Least privilege: admin-service gets read/write on equipment_loans only,
+# catalog-service gets SELECT only. The master login is used just for this.
+ADMIN_APP_USER=loans_admin; READER_APP_USER=loans_reader
+ADMIN_APP_PASSWORD=$(state_get ADMIN_APP_PASSWORD); READER_APP_PASSWORD=$(state_get READER_APP_PASSWORD)
+if [ -n "$DB_PASSWORD" ] && command -v mysql >/dev/null \
+   && MYSQL_PWD="$DB_PASSWORD" mysql -h "$DB_HOST" -u "$DB_USER" --connect-timeout=5 -e 'SELECT 1' >/dev/null 2>&1; then
+  [ -n "$ADMIN_APP_PASSWORD" ] || ADMIN_APP_PASSWORD=$(openssl rand -hex 16)
+  [ -n "$READER_APP_PASSWORD" ] || READER_APP_PASSWORD=$(openssl rand -hex 16)
+  MYSQL_PWD="$DB_PASSWORD" mysql -h "$DB_HOST" -u "$DB_USER" <<SQL
+CREATE DATABASE IF NOT EXISTS \`$DB_NAME\`;
+CREATE USER IF NOT EXISTS '$ADMIN_APP_USER'@'%' IDENTIFIED BY '$ADMIN_APP_PASSWORD';
+ALTER USER '$ADMIN_APP_USER'@'%' IDENTIFIED BY '$ADMIN_APP_PASSWORD';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX ON \`$DB_NAME\`.* TO '$ADMIN_APP_USER'@'%';
+CREATE USER IF NOT EXISTS '$READER_APP_USER'@'%' IDENTIFIED BY '$READER_APP_PASSWORD';
+ALTER USER '$READER_APP_USER'@'%' IDENTIFIED BY '$READER_APP_PASSWORD';
+GRANT SELECT ON \`$DB_NAME\`.* TO '$READER_APP_USER'@'%';
+SQL
+  state_set ADMIN_APP_PASSWORD "$ADMIN_APP_PASSWORD"
+  state_set READER_APP_PASSWORD "$READER_APP_PASSWORD"
+  info "DB users: $ADMIN_APP_USER (read/write on $DB_NAME), $READER_APP_USER (SELECT only)"
+elif [ -n "$ADMIN_APP_PASSWORD" ]; then
+  info "DB users: reusing $ADMIN_APP_USER and $READER_APP_USER from infra/.state"
+else
+  # Database not reachable from here (dedicated instance): fall back to the master login.
+  ADMIN_APP_USER="$DB_USER"; READER_APP_USER="$DB_USER"
+  ADMIN_APP_PASSWORD="$DB_PASSWORD"; READER_APP_PASSWORD="$DB_PASSWORD"
+  warn "Could not reach the database from this machine; both services use the master login."
+fi
+state_set ADMIN_APP_USER "$ADMIN_APP_USER"; state_set READER_APP_USER "$READER_APP_USER"
 
 # ---------------------------------------------------------------- logs and cluster
 log "CloudWatch log group and ECS cluster"
@@ -191,7 +223,9 @@ info "Cluster $CLUSTER, logs $LOG_GROUP"
 # ---------------------------------------------------------------- task definitions
 log "Task definitions (version $VERSION)"
 register_task() {
-  local svc=$1 file
+  local svc=$1 file user pw
+  if [ "$svc" = admin-service ]; then user=$ADMIN_APP_USER; pw=$ADMIN_APP_PASSWORD
+  else user=$READER_APP_USER; pw=$READER_APP_PASSWORD; fi
   file=$(mktemp)
   cat > "$file" <<JSON
 {
@@ -213,8 +247,8 @@ register_task() {
       {"name": "APP_VERSION", "value": "$VERSION"},
       {"name": "APP_DB_HOST", "value": "$DB_HOST"},
       {"name": "APP_DB_PORT", "value": "3306"},
-      {"name": "APP_DB_USER", "value": "$DB_USER"},
-      {"name": "APP_DB_PASSWORD", "value": "$DB_PASSWORD"},
+      {"name": "APP_DB_USER", "value": "$user"},
+      {"name": "APP_DB_PASSWORD", "value": "$pw"},
       {"name": "APP_DB_NAME", "value": "$DB_NAME"}
     ],
     "logConfiguration": {

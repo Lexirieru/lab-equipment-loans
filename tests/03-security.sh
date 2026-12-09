@@ -58,6 +58,22 @@ else
   [ -z "$OPEN" ]; check $? "MySQL 3306 not open to 0.0.0.0/0"
 fi
 
+step "Least-privilege database users"
+DB_HOST=$(aws rds describe-db-instances --db-instance-identifier "$(db_instance)" --query 'DBInstances[0].Endpoint.Address' --output text)
+RU=$(state_get READER_APP_USER); RP=$(state_get READER_APP_PASSWORD); AU=$(state_get ADMIN_APP_USER); AP=$(state_get ADMIN_APP_PASSWORD)
+if command -v mysql >/dev/null && [ "$RU" = loans_reader ]; then
+  echo "\$ mysql -u $RU -e 'SHOW GRANTS'"
+  MYSQL_PWD="$RP" mysql -h "$DB_HOST" -u "$RU" -N -e "SHOW GRANTS" 2>&1
+  echo "\$ mysql -u $RU -e 'INSERT INTO $DB_NAME.equipment ...'   (catalog-service login)"
+  out=$(MYSQL_PWD="$RP" mysql -h "$DB_HOST" -u "$RU" -e "INSERT INTO $DB_NAME.equipment (asset_code,name) VALUES ('HACK','x')" 2>&1); echo "$out"
+  echo "$out" | grep -q "command denied"; check $? "catalog-service DB user cannot write (SELECT only)"
+  echo "\$ mysql -u $AU -e 'SHOW DATABASES'   (admin-service login)"
+  dbs=$(MYSQL_PWD="$AP" mysql -h "$DB_HOST" -u "$AU" -N -e "SHOW DATABASES" 2>&1); echo "$dbs"
+  ! echo "$dbs" | grep -qE '^(COFFEE|inventory)$'; check $? "admin-service DB user cannot see the lab's other databases"
+else
+  echo "skipped (no mysql client here, or the services use the master login)"
+fi
+
 step "No secrets committed to Git"
 cd "$REPO_DIR"
 HITS=$(git grep -nIE '(AKIA[0-9A-Z]{16}|aws_secret_access_key|BEGIN (RSA|OPENSSH) PRIVATE KEY|lab-password)' -- . ':!tests/03-security.sh' || true)
