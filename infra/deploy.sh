@@ -216,8 +216,14 @@ state_set ADMIN_APP_USER "$ADMIN_APP_USER"; state_set READER_APP_USER "$READER_A
 log "CloudWatch log group and ECS cluster"
 aws logs create-log-group --log-group-name "$LOG_GROUP" 2>/dev/null || true
 aws logs put-retention-policy --log-group-name "$LOG_GROUP" --retention-in-days 7 2>/dev/null || true
-aws ecs describe-clusters --clusters "$CLUSTER" --query 'clusters[?status==`ACTIVE`].clusterName' --output text | grep -q "$CLUSTER" \
-  || aws ecs create-cluster --cluster-name "$CLUSTER" --capacity-providers FARGATE >/dev/null
+# The first ECS call in a fresh account creates the ECS service-linked role,
+# and CreateCluster can fail until that role exists, so retry a few times.
+for i in 1 2 3 4 5 6; do
+  aws ecs describe-clusters --clusters "$CLUSTER" --query 'clusters[?status==`ACTIVE`].clusterName' --output text | grep -q "$CLUSTER" && break
+  aws ecs create-cluster --cluster-name "$CLUSTER" >/dev/null 2>/tmp/ecs-err && break
+  [ $i = 6 ] && { cat /tmp/ecs-err; die "Could not create the ECS cluster"; }
+  info "ECS service-linked role not ready yet, retrying in 10 s..."; sleep 10
+done
 info "Cluster $CLUSTER, logs $LOG_GROUP"
 
 # ---------------------------------------------------------------- task definitions
