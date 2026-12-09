@@ -51,7 +51,8 @@ DB_SG=$(state_get DB_SG); ECS_SG=$(sg_id "$(vpc_id)" "$SG_ECS")
 aws ec2 describe-security-groups --group-ids "$DB_SG" --query 'SecurityGroups[0].IpPermissions[?ToPort==`3306`].{port:ToPort,fromSG:UserIdGroupPairs[].GroupId|join(`,`,@),cidr:IpRanges[].CidrIp|join(`,`,@)}' --output table
 aws ec2 describe-security-groups --group-ids "$DB_SG" --query 'SecurityGroups[0].IpPermissions[?ToPort==`3306`].UserIdGroupPairs[].GroupId' --output text | grep -q "$ECS_SG"
 check $? "MySQL 3306 open to the ECS security group"
-OPEN=$(aws ec2 describe-security-groups --group-ids "$DB_SG" --query "SecurityGroups[0].IpPermissions[?ToPort==\`3306\`].IpRanges[?CidrIp=='0.0.0.0/0'].CidrIp" --output text)
+OPEN=$(aws ec2 describe-security-groups --group-ids "$DB_SG" \
+  --query 'SecurityGroups[0].IpPermissions[?ToPort==`3306` || IpProtocol==`"-1"`].IpRanges[].CidrIp' --output text | tr '\t' '\n' | grep -x '0.0.0.0/0' || true)
 if [ -n "$OPEN" ] && [ "$(state_get DB_SHARED)" = 1 ]; then
   printf '\033[33mWARN\033[0m %s\n' "shared lab database $DB_INST: its own security group still allows 0.0.0.0/0 (set by the lab, not by this project). It is not publicly accessible, so it is reachable only from inside the VPC."
 else
