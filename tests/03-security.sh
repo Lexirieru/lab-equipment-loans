@@ -29,7 +29,13 @@ req GET "$BASE/admin/health"; expect 200 "allowed IP reaches /admin"
 echo "Temporarily allowing only a documentation address (192.0.2.1/32) to prove the block..."
 aws elbv2 modify-rule --rule-arn "$RULE" --conditions \
   '[{"Field":"path-pattern","PathPatternConfig":{"Values":["/admin","/admin/*"]}},{"Field":"source-ip","SourceIpConfig":{"Values":["192.0.2.1/32"]}}]' >/dev/null
-for i in $(seq 1 10); do sleep 3; c=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/admin/health"); [ "$c" = 403 ] && break; done
+# ALB rule changes reach every load balancer node within about a minute:
+# wait for three 403s in a row (max 90 s) before testing.
+ok=0; for i in $(seq 1 45); do
+  sleep 2; c=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/admin/health")
+  if [ "$c" = 403 ]; then ok=$((ok+1)); [ $ok -ge 3 ] && break; else ok=0; fi
+done
+echo "rule active after about $((i*2)) s"
 req GET "$BASE/admin/api/equipment"; expect 403 "non-allowed IP gets 403 on /admin"
 req GET "$BASE/api/equipment" >/dev/null; echo "HTTP $CODE"; expect 200 "public catalog still open"
 CIDR_JSON=$(echo "$ALLOWED" | tr ',' '\n' | sed 's/.*/"&"/' | paste -sd, -)
