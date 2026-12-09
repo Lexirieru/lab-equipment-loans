@@ -3,6 +3,8 @@
 const os = require("os");
 const express = require("express");
 const mysql = require("mysql2/promise");
+const swaggerUi = require("swagger-ui-express");
+const openapi = require("./openapi.json");
 
 const PORT = Number(process.env.PORT || 8080);
 const VERSION = process.env.APP_VERSION || "dev";
@@ -56,6 +58,10 @@ app.param("id", (req, res, next, id) => {
   next();
 });
 
+// API documentation (Swagger UI) for both services, served on the public side.
+app.get("/docs/openapi.json", (req, res) => res.json(openapi));
+app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapi, { customSiteTitle: "Lab Equipment Loans API" }));
+
 app.get("/health", (req, res) =>
   res.json({ service: "catalog-service", status: "ok", version: VERSION, instance: INSTANCE }));
 
@@ -90,7 +96,7 @@ app.get("/", async (req, res, next) => {
   .available { background: #dff3e4; } .borrowed { background: #ffe7c2; } .maintenance { background: #e3e6ea; }
 </style></head>
 <body>
-<header><strong>Lab Equipment Catalog</strong><a href="/admin">Administrator link</a></header>
+<header><strong>Lab Equipment Catalog</strong><span><a href="/docs">API docs</a> &nbsp; <a href="/admin">Administrator link</a></span></header>
 <main>
   <p>${available} of ${items.length} items available to borrow.</p>
   <table>

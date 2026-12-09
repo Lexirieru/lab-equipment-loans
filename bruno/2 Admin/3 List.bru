@@ -1,0 +1,15 @@
+meta {
+  name: List equipment (admin)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/admin/api/equipment
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}

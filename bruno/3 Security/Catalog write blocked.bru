@@ -1,0 +1,19 @@
+meta {
+  name: Catalog write blocked (405)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/equipment
+  body: json
+  auth: none
+}
+
+body:json {
+  { "asset_code": "X", "name": "should fail" }
+}
+
+assert {
+  res.status: eq 405
+}

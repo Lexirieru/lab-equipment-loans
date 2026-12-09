@@ -15,11 +15,13 @@
 #   ECS_EXECUTION_ROLE   Role name for ECS to pull images and write logs.
 #                        Default: first of PipelineRole, LabRole,
 #                        ecsTaskExecutionRole that exists.
-#   DB_INSTANCE_ID       Use an RDS MySQL instance that already exists (for
-#                        example the lab's own database). Requires
-#                        APP_DB_USER and APP_DB_PASSWORD. If unset and the
-#                        account already has exactly one MySQL instance, that
-#                        one is used; otherwise a new db.t3.micro is created.
+#   DB_INSTANCE_ID       Use this existing RDS MySQL instance (for example the
+#                        lab's supplierdb) instead of creating loans-db.
+#                        Needs APP_DB_USER and APP_DB_PASSWORD.
+#   USE_EXISTING_DB=1    Skip trying to create loans-db; use the one MySQL
+#                        instance already in the VPC.
+#                        Default: try to create a dedicated db.t3.micro
+#                        (loans-db); if not allowed, use the existing one.
 #   APP_DB_USER          Master user of that instance (default admin).
 #   APP_DB_PASSWORD      Its password. For a new instance it is generated once
 #                        and kept in infra/.state (git-ignored, chmod 600).
@@ -116,10 +118,41 @@ info "$SG_ALB $ALB_SG : 80 from 0.0.0.0/0"
 info "$SG_ECS $ECS_SG : 8080 from $SG_ALB"
 
 # ---------------------------------------------------------------- database
+# Preferred: a dedicated instance whose security group only admits the ECS
+# tasks. If the account does not allow creating one, fall back to the MySQL
+# instance that already exists in the VPC (the lab's supplierdb).
 DB_ID_USE="${DB_INSTANCE_ID:-}"
-if [ -z "$DB_ID_USE" ] && ! aws rds describe-db-instances --db-instance-identifier "$DB_ID" >/dev/null 2>&1; then
-  EXISTING=$(aws rds describe-db-instances --query "DBInstances[?Engine=='mysql' && DBSubnetGroup.VpcId=='$VPC_ID'].DBInstanceIdentifier" --output text)
-  [ "$(echo $EXISTING | wc -w)" = 1 ] && DB_ID_USE="$EXISTING"
+try_create_db() {
+  aws rds describe-db-instances --db-instance-identifier "$DB_ID" >/dev/null 2>&1 && return 0
+  local sg; sg=$(ensure_sg "$SG_DB" "RDS: MySQL from ECS tasks only")
+  allow "$sg" 3306 "$ECS_SG"
+  local pw="${APP_DB_PASSWORD:-$(state_get DB_PASSWORD)}"; [ -n "$pw" ] || pw=$(openssl rand -hex 16)
+  state_set DB_PASSWORD "$pw"
+  aws rds describe-db-subnet-groups --db-subnet-group-name "$DB_SUBNET_GROUP" >/dev/null 2>&1 \
+    || aws rds create-db-subnet-group --db-subnet-group-name "$DB_SUBNET_GROUP" \
+         --db-subnet-group-description "Subnets for $DB_ID" --subnet-ids $PRIVATE_SUBNETS >/dev/null 2>&1 \
+    || return 1
+  aws rds create-db-instance --db-instance-identifier "$DB_ID" \
+    --engine mysql --db-instance-class db.t3.micro --allocated-storage 20 --storage-type gp2 \
+    --db-name "$DB_NAME" --master-username "$DB_USER" --master-user-password "$pw" \
+    --vpc-security-group-ids "$sg" --db-subnet-group-name "$DB_SUBNET_GROUP" \
+    --no-publicly-accessible --storage-encrypted --backup-retention-period 1 --no-multi-az >/dev/null 2>&1 \
+    || return 1
+  info "Creating database instance $DB_ID (about 5 to 10 minutes)..."
+}
+if [ -z "$DB_ID_USE" ] && [ "${USE_EXISTING_DB:-0}" != 1 ]; then
+  if try_create_db; then
+    DB_ID_USE="$DB_ID"
+  else
+    warn "Creating a dedicated RDS instance is not allowed here; falling back to the existing one."
+    aws ec2 delete-security-group --group-id "$(sg_id "$VPC_ID" "$SG_DB")" >/dev/null 2>&1 || true
+    state_set DB_PASSWORD ""
+  fi
+fi
+if [ -z "$DB_ID_USE" ]; then
+  EXISTING=$(aws rds describe-db-instances --query "DBInstances[?Engine=='mysql' && DBSubnetGroup.VpcId=='$VPC_ID' && DBInstanceIdentifier!='$DB_ID'].DBInstanceIdentifier" --output text)
+  [ "$(echo $EXISTING | wc -w)" = 1 ] || die "Found '$EXISTING'. Set DB_INSTANCE_ID to the instance to use."
+  DB_ID_USE="$EXISTING"
 fi
 
 if [ -n "$DB_ID_USE" ] && [ "$DB_ID_USE" != "$DB_ID" ]; then
@@ -134,24 +167,10 @@ if [ -n "$DB_ID_USE" ] && [ "$DB_ID_USE" != "$DB_ID" ]; then
   info "$DB_SG : added 3306 from $SG_ECS"
 else
   log "RDS MySQL: dedicated instance $DB_ID"
-  DB_ID_USE="$DB_ID"
-  DB_PASSWORD="${APP_DB_PASSWORD:-$(state_get DB_PASSWORD)}"
-  [ -n "$DB_PASSWORD" ] || DB_PASSWORD=$(openssl rand -hex 16)
-  DB_SG=$(ensure_sg "$SG_DB" "RDS: MySQL from ECS tasks only")
-  allow "$DB_SG" 3306 "$ECS_SG"
-  info "$SG_DB $DB_SG : 3306 from $SG_ECS"
-  if ! aws rds describe-db-instances --db-instance-identifier "$DB_ID" >/dev/null 2>&1; then
-    aws rds describe-db-subnet-groups --db-subnet-group-name "$DB_SUBNET_GROUP" >/dev/null 2>&1 \
-      || aws rds create-db-subnet-group --db-subnet-group-name "$DB_SUBNET_GROUP" \
-           --db-subnet-group-description "Subnets for $DB_ID" --subnet-ids $PRIVATE_SUBNETS >/dev/null
-    aws rds create-db-instance --db-instance-identifier "$DB_ID" \
-      --engine mysql --db-instance-class db.t3.micro --allocated-storage 20 --storage-type gp2 \
-      --db-name "$DB_NAME" --master-username "$DB_USER" --master-user-password "$DB_PASSWORD" \
-      --vpc-security-group-ids "$DB_SG" --db-subnet-group-name "$DB_SUBNET_GROUP" \
-      --no-publicly-accessible --storage-encrypted --backup-retention-period 1 --no-multi-az >/dev/null \
-      || die "Could not create an RDS instance here. Re-run with DB_INSTANCE_ID=<existing instance> APP_DB_PASSWORD=..."
-    info "Creating database instance (this takes about 5 to 10 minutes)..."
-  fi
+  DB_PASSWORD="$(state_get DB_PASSWORD)"
+  [ -n "$DB_PASSWORD" ] || die "Password for $DB_ID not found in infra/.state; set APP_DB_PASSWORD."
+  DB_SG=$(sg_id "$VPC_ID" "$SG_DB")
+  info "$SG_DB $DB_SG : 3306 from $SG_ECS only"
   state_set DB_SHARED 0
 fi
 state_set DB_PASSWORD "$DB_PASSWORD"
@@ -303,6 +322,7 @@ cat <<EOF
     Catalog API    http://$DNS/api/equipment
     Admin page     http://$DNS/admin        (only from $ADMIN_CIDRS)
     Health         http://$DNS/health   http://$DNS/admin/health
+    API docs       http://$DNS/docs   (Swagger UI; Bruno collection in bruno/, set baseUrl to http://$DNS)
 
     Next: ./infra/status.sh, then the tests in tests/.
     Afterwards: ./infra/cleanup.sh removes everything that costs money.

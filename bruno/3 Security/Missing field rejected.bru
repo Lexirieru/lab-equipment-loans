@@ -1,0 +1,19 @@
+meta {
+  name: Missing asset_code rejected (400)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/admin/api/equipment
+  body: json
+  auth: none
+}
+
+body:json {
+  { "name": "no asset code" }
+}
+
+assert {
+  res.status: eq 400
+}

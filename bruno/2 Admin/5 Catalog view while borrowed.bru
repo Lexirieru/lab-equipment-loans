@@ -1,0 +1,17 @@
+meta {
+  name: Catalog view while borrowed (borrower hidden)
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/equipment/{{equipmentId}}
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body.borrower_name: isUndefined
+}
+

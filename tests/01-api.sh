@@ -12,6 +12,8 @@ req GET "$BASE/admin/health";  expect 200 "admin-service /admin/health"
 step "Pages"
 req GET "$BASE/" >/dev/null;       echo "HTTP $CODE"; expect 200 "catalog page /"
 req GET "$BASE/admin" >/dev/null;  echo "HTTP $CODE"; expect 200 "admin page /admin"
+req GET "$BASE/docs/" >/dev/null;  echo "HTTP $CODE"; expect 200 "Swagger UI /docs"
+req GET "$BASE/docs/openapi.json" >/dev/null; echo "HTTP $CODE"; expect 200 "OpenAPI spec /docs/openapi.json"
 
 step "CREATE  POST /admin/api/equipment"
 req POST "$ADMIN" "{\"asset_code\":\"$CODE_TAG\",\"name\":\"Oscilloscope Rigol DS1054Z\",\"category\":\"Measurement\",\"location\":\"Lab Elektronika\"}"

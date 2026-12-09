@@ -1,0 +1,19 @@
+meta {
+  name: Admin health
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/admin/health
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Returns 403 when your IP is not in ADMIN_CIDRS (ALB rule).
+}

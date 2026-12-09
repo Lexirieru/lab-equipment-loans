@@ -1,0 +1,6 @@
+{
+  "version": "1",
+  "name": "Lab Equipment Loans",
+  "type": "collection",
+  "ignore": ["node_modules", ".git"]
+}

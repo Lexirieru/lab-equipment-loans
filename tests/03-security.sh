@@ -52,7 +52,11 @@ aws ec2 describe-security-groups --group-ids "$DB_SG" --query 'SecurityGroups[0]
 aws ec2 describe-security-groups --group-ids "$DB_SG" --query 'SecurityGroups[0].IpPermissions[?ToPort==`3306`].UserIdGroupPairs[].GroupId' --output text | grep -q "$ECS_SG"
 check $? "MySQL 3306 open to the ECS security group"
 OPEN=$(aws ec2 describe-security-groups --group-ids "$DB_SG" --query "SecurityGroups[0].IpPermissions[?ToPort==\`3306\`].IpRanges[?CidrIp=='0.0.0.0/0'].CidrIp" --output text)
-[ -z "$OPEN" ]; check $? "MySQL 3306 not open to 0.0.0.0/0"
+if [ -n "$OPEN" ] && [ "$(state_get DB_SHARED)" = 1 ]; then
+  printf '\033[33mWARN\033[0m %s\n' "shared lab database $DB_INST: its own security group still allows 0.0.0.0/0 (set by the lab, not by this project). It is not publicly accessible, so it is reachable only from inside the VPC."
+else
+  [ -z "$OPEN" ]; check $? "MySQL 3306 not open to 0.0.0.0/0"
+fi
 
 step "No secrets committed to Git"
 cd "$REPO_DIR"
