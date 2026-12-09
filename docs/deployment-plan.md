@@ -36,3 +36,13 @@ lists the pushed images.
 
 Each image in ECR keeps its tag history. Re-running a container (or ECS task definition revision) with the previous
 image tag restores the previous version.
+
+## Status after Week 14 (as built)
+
+| Phase | Planned | Built |
+|---|---|---|
+| 2: managed database | Dedicated RDS MySQL, 3306 only from the app security group | The lab does not allow creating RDS instances, so `deploy.sh` reuses the lab's `supplierdb` (private, not public) with a separate `equipment_loans` database and two least-privilege users. The dedicated path (`loans-db`, encrypted, SG chained to ECS) is in `deploy.sh` and runs first where allowed. |
+| 3: orchestration | ECS Fargate, desired count 1, ALB path rules, IP-restricted `/admin` | Built with **2 tasks per service over 2 AZs** (for failure recovery), ALB rules 10 (allowed IP) and 20 (403 for others), CloudWatch Logs, circuit-breaker rollback. |
+| 4: CI/CD | CodePipeline + CodeDeploy blue/green | Not built. Deployments are scripted (`infra/deploy.sh`) and roll out a new task definition revision tagged with the git commit; ECS rolling update with automatic rollback covers safe releases. |
+
+Rollback now: `aws ecs update-service --cluster loans-cluster --service <svc> --task-definition loans-<svc>:<previous revision>`.
