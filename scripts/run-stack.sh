@@ -10,8 +10,19 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 NET=loans-net
-DB_PASSWORD="${APP_DB_PASSWORD:-lab-password}"
 DB_USER="${APP_DB_USER:-admin}"
+
+# No password is stored in the repository. For the local MySQL container a
+# random one is generated once and kept in .env (ignored by git).
+if [ -z "${APP_DB_PASSWORD:-}" ]; then
+  if [ ! -f .env ]; then
+    echo "APP_DB_PASSWORD=$(openssl rand -hex 16)" > .env
+    chmod 600 .env
+  fi
+  # shellcheck disable=SC1091
+  . ./.env
+fi
+DB_PASSWORD="$APP_DB_PASSWORD"
 
 docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET"
 
