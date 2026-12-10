@@ -1,0 +1,15 @@
+meta {
+  name: SQL injection style id rejected (400)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/equipment/1%20OR%201=1
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 400
+}

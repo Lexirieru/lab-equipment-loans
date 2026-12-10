@@ -44,4 +44,8 @@ function getPool() {
   return pool;
 }
 
-module.exports = { init, getPool, config };
+async function close() {
+  if (pool) await pool.end().catch(() => {});
+}
+
+module.exports = { init, getPool, close, config };

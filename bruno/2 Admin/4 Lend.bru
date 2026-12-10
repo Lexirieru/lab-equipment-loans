@@ -1,0 +1,24 @@
+meta {
+  name: Lend item
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/admin/api/equipment/{{equipmentId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "status": "borrowed",
+    "borrower_name": "Axel",
+    "due_date": "2026-12-17"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq borrowed
+}

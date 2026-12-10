@@ -1,0 +1,22 @@
+meta {
+  name: Return item
+  type: http
+  seq: 6
+}
+
+put {
+  url: {{baseUrl}}/admin/api/equipment/{{equipmentId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "status": "available"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.borrower_name: isNull
+}

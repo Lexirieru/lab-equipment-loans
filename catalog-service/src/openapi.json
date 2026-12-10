@@ -1,0 +1,630 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Lab Equipment Loans API",
+    "version": "1.0.0",
+    "description": "Two microservices behind one Application Load Balancer.\n\n* **catalog-service** (public, read-only): `/`, `/health`, `/api/equipment`. Write methods return 405.\n* **admin-service** (CRUD): everything under `/admin`. The load balancer only forwards `/admin` from allowed IP addresses; other clients get 403.\n\nEvery response carries `X-Served-By` (the container that answered)."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This deployment (same origin as the docs)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "catalog-service",
+      "description": "Public read-only catalog"
+    },
+    {
+      "name": "admin-service",
+      "description": "Equipment management (IP-restricted)"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "catalog-service"
+        ],
+        "summary": "Health check (ALB target group)",
+        "operationId": "catalogHealth",
+        "responses": {
+          "200": {
+            "description": "Service is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/equipment": {
+      "get": {
+        "tags": [
+          "catalog-service"
+        ],
+        "summary": "List equipment (borrower hidden)",
+        "operationId": "catalogList",
+        "responses": {
+          "200": {
+            "description": "All items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicEquipment"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "catalog-service"
+        ],
+        "summary": "Not allowed: the catalog is read-only",
+        "operationId": "catalogWriteBlocked",
+        "responses": {
+          "405": {
+            "description": "catalog-service is read-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/equipment/{id}": {
+      "get": {
+        "tags": [
+          "catalog-service"
+        ],
+        "summary": "Get one item (borrower hidden)",
+        "operationId": "catalogGet",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Numeric equipment id (1 to 10 digits).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicEquipment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "id is not a positive integer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Equipment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/health": {
+      "get": {
+        "tags": [
+          "admin-service"
+        ],
+        "summary": "Health check (ALB target group)",
+        "operationId": "adminHealth",
+        "responses": {
+          "200": {
+            "description": "Service is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client IP not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/equipment": {
+      "get": {
+        "tags": [
+          "admin-service"
+        ],
+        "summary": "List equipment (all fields)",
+        "operationId": "adminList",
+        "responses": {
+          "200": {
+            "description": "All items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Equipment"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client IP not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-service"
+        ],
+        "summary": "Create an item",
+        "operationId": "adminCreate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EquipmentInput"
+              },
+              "example": {
+                "asset_code": "OSC-001",
+                "name": "Oscilloscope Rigol DS1054Z",
+                "category": "Measurement",
+                "location": "Lab Elektronika"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Equipment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error or invalid JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client IP not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "asset_code already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body larger than 10 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/equipment/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Numeric equipment id (1 to 10 digits).",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 1
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "admin-service"
+        ],
+        "summary": "Get one item",
+        "operationId": "adminGet",
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Equipment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client IP not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Equipment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-service"
+        ],
+        "summary": "Update an item (send only the fields to change)",
+        "operationId": "adminUpdate",
+        "description": "Lending: set `status` to `borrowed` with `borrower_name` (and optionally `due_date`). Returning: set `status` to `available`; loan fields are cleared.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EquipmentUpdate"
+              },
+              "example": {
+                "status": "borrowed",
+                "borrower_name": "Axel",
+                "due_date": "2026-12-17"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Equipment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client IP not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Equipment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "asset_code already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin-service"
+        ],
+        "summary": "Delete an item",
+        "operationId": "adminDelete",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "description": "Invalid id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client IP not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Equipment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "example": "catalog-service"
+          },
+          "status": {
+            "type": "string",
+            "example": "ok"
+          },
+          "version": {
+            "type": "string",
+            "example": "12ed5da"
+          },
+          "instance": {
+            "type": "string",
+            "description": "Hostname of the container",
+            "example": "ip-10-0-1-25.ec2.internal"
+          }
+        }
+      },
+      "Status": {
+        "type": "string",
+        "enum": [
+          "available",
+          "borrowed",
+          "maintenance"
+        ]
+      },
+      "PublicEquipment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "example": 1
+          },
+          "asset_code": {
+            "type": "string",
+            "example": "OSC-001"
+          },
+          "name": {
+            "type": "string",
+            "example": "Oscilloscope Rigol DS1054Z"
+          },
+          "category": {
+            "type": "string",
+            "example": "Measurement"
+          },
+          "location": {
+            "type": "string",
+            "example": "Lab Elektronika"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "example": null
+          }
+        }
+      },
+      "Equipment": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PublicEquipment"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "borrower_name": {
+                "type": "string",
+                "nullable": true
+              },
+              "created_at": {
+                "type": "string",
+                "example": "2026-12-09 13:00:00"
+              },
+              "updated_at": {
+                "type": "string",
+                "example": "2026-12-09 13:00:00"
+              }
+            }
+          }
+        ]
+      },
+      "EquipmentInput": {
+        "type": "object",
+        "required": [
+          "asset_code",
+          "name"
+        ],
+        "properties": {
+          "asset_code": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "default": "General"
+          },
+          "location": {
+            "type": "string",
+            "default": "Lab"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "borrower_name": {
+            "type": "string",
+            "description": "Required when status is borrowed"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-17"
+          }
+        }
+      },
+      "EquipmentUpdate": {
+        "type": "object",
+        "properties": {
+          "asset_code": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "borrower_name": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "example": "asset_code is required"
+          }
+        }
+      }
+    }
+  }
+}
