@@ -12,6 +12,12 @@ It is split into two containerised microservices that share one MySQL database, 
 | `catalog-service` | Students | Public, read-only | `/`, `/api/equipment`, `/docs`, `/health` |
 | `admin-service` | Lab staff (laboran) | CRUD, allowed IPs only | `/admin`, `/admin/api/equipment`, `/admin/health` |
 
+**Demo video (4:55):** https://youtu.be/8Qh_dI85vXQ
+
+> The AWS resources were deleted with `infra/cleanup.sh` after the evidence and the demo were recorded
+> (10 Dec 2026), so the load balancer URL in this README no longer responds. Test logs and screenshots are in
+> the submission package; run `infra/deploy.sh` to bring the stack back.
+
 ## As-built architecture
 
 ![As-built architecture](docs/architecture-asbuilt.png)
