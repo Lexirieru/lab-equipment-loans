@@ -28,7 +28,7 @@ Request flow: browser -> Internet gateway -> ALB (HTTP :80) -> ECS task in a pub
 - **Least-privilege database users:** `catalog-service` connects as `loans_reader` (SELECT only),
   `admin-service` as `loans_admin` (read/write on `equipment_loans` only). The master password is used once,
   at deploy time, and is never stored in the task definitions or the repository.
-- **Logs** go to CloudWatch Logs (`/ecs/lab-equipment-loans`, 7-day retention) through the `awslogs` driver.
+- **Logs** go to CloudWatch Logs (`/ecs/lab-equipment-loans`; the lab does not allow setting a retention period, so it keeps the default "Never expire") through the `awslogs` driver.
 
 The Week 12 design (single EC2 + Docker) is kept in [docs/architecture.png](docs/architecture.png) for comparison.
 
@@ -41,7 +41,7 @@ The Week 12 design (single EC2 + Docker) is kept in [docs/architecture.png](docs
 | Amazon ECS on AWS Fargate | Cluster `loans-cluster`, services `catalog-service` and `admin-service`, 2 tasks each |
 | Amazon ECR | Private image repositories `catalog-service` and `admin-service`, tagged by git commit |
 | Amazon RDS for MySQL | Database `equipment_loans` (the lab's `supplierdb` instance, not publicly accessible) |
-| Amazon CloudWatch Logs | Container logs for both services |
+| Amazon CloudWatch Logs | Container logs for both services (log group `/ecs/lab-equipment-loans`) |
 | AWS IAM | `PipelineRole` as the ECS task execution role (pull images, write logs) |
 | Amazon EC2 security groups | `loans-alb-sg`, `loans-ecs-sg`, database security group |
 | AWS Cloud9 | Build machine: builds images, runs `infra/deploy.sh` and the tests |
